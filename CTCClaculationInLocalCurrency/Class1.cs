@@ -29,93 +29,97 @@ namespace CTCClaculationInLocalCurrency
                 // Obtain the IOrganizationService instance which you will need for web service calls.
                 IOrganizationServiceFactory serviceFactory = (IOrganizationServiceFactory)serviceProvider.GetService(typeof(IOrganizationServiceFactory));
                 IOrganizationService service = serviceFactory.CreateOrganizationService(context.UserId);
-
-                try
+                if (entity.LogicalName == "new_mehuldatatypestesting")
                 {
-                    tracingService.Trace("I am Plugin");
-
-                    Entity updateEntity = new Entity(entity.LogicalName, entity.Id);
-
-                    string CurrencyCod = string.Empty;
-                    decimal CTC = 0;
-                    decimal ExchangeRate = 0m;
-                    string LocalCurrency = GetLocalCurrencyCod(service);
-                    tracingService.Trace("Local Currency: " + LocalCurrency);
-                    decimal CTCInLocalCurrency = 0;
-                    DateTime currentDate = DateTime.Now;
-
-                    var fullEntitys = service.Retrieve(entity.LogicalName, entity.Id, new ColumnSet(
-                       "transactioncurrencyid", "new_ctc", "new_exchangerate"
-                   ));
-
-                    EntityReference currencyRef = fullEntitys.GetAttributeValue<EntityReference>("transactioncurrencyid");
-                    if (currencyRef != null)
+ 
+                    try
                     {
+                        tracingService.Trace("I am Plugin");
 
-                        Entity currency = service.Retrieve("transactioncurrency", currencyRef.Id,
-                            new ColumnSet("isocurrencycode", "currencyname", "currencysymbol", "exchangerate"));
 
-                        CurrencyCod = currency.GetAttributeValue<string>("isocurrencycode");
+                        Entity updateEntity = new Entity(entity.LogicalName, entity.Id);
 
-                        tracingService.Trace("Currency Name: " + CurrencyCod);
+                        string CurrencyCod = string.Empty;
+                        decimal CTC = 0;
+                        decimal ExchangeRate = 0m;
+                        string LocalCurrency = GetLocalCurrencyCod(service);
+                        tracingService.Trace("Local Currency: " + LocalCurrency);
+                        decimal CTCInLocalCurrency = 0;
+                        DateTime currentDate = DateTime.Now;
 
-                    }
+                        var fullEntitys = service.Retrieve(entity.LogicalName, entity.Id, new ColumnSet(
+                           "transactioncurrencyid", "new_ctc", "new_exchangerate"
+                       ));
 
-                    Money salaryMoney = fullEntitys.GetAttributeValue<Money>("new_ctc");
-                    if (salaryMoney != null)
-                    {
-                        CTC = salaryMoney.Value;
-                        tracingService.Trace("My salary is " + CTC);
-                    }
-
-                    if (CTC != 0 && CurrencyCod != null && CurrencyCod != LocalCurrency)
-                    {
-
-                        string baseURL = $"https://api.frankfurter.dev/v1/{currentDate:yyyy-MM-dd}?base={CurrencyCod}&symbols={LocalCurrency}";
-                        tracingService.Trace("Base URL: " + baseURL);
-                        HttpClient client = new HttpClient();
-
-                        HttpResponseMessage res = client.GetAsync(baseURL).Result;
-
-                        Console.WriteLine("Status: " + res.StatusCode);
-
-                        if ((Convert.ToInt32(res.StatusCode)) == 200)
+                        EntityReference currencyRef = fullEntitys.GetAttributeValue<EntityReference>("transactioncurrencyid");
+                        if (currencyRef != null)
                         {
 
-                            var data = res.Content.ReadAsStringAsync().Result;
-                            Console.WriteLine("Response JSON: " + data);
+                            Entity currency = service.Retrieve("transactioncurrency", currencyRef.Id,
+                                new ColumnSet("isocurrencycode", "currencyname", "currencysymbol", "exchangerate"));
 
-                            JsonDocument doc = JsonDocument.Parse(data);
-                            var Rates = doc.RootElement.GetProperty("rates");
+                            CurrencyCod = currency.GetAttributeValue<string>("isocurrencycode");
 
-                            ExchangeRate = doc.RootElement.GetProperty("rates").GetProperty(LocalCurrency).GetDecimal();
-                            tracingService.Trace("Exchange Rate: " + ExchangeRate);
+                            tracingService.Trace("Currency Name: " + CurrencyCod);
 
-                            CTCInLocalCurrency = ExchangeRate * CTC;
-                            tracingService.Trace("CTC in india" + CTCInLocalCurrency);
+                        }
 
-                            updateEntity["new_exchangerate"] = ExchangeRate;
-                            service.Update(updateEntity);
+                        Money salaryMoney = fullEntitys.GetAttributeValue<Money>("new_ctc");
+                        if (salaryMoney != null)
+                        {
+                            CTC = salaryMoney.Value;
+                            tracingService.Trace("My salary is " + CTC);
+                        }
 
+                        if (CTC != 0 && CurrencyCod != null && CurrencyCod != LocalCurrency)
+                        {
+
+                            string baseURL = $"https://api.frankfurter.dev/v1/{currentDate:yyyy-MM-dd}?base={CurrencyCod}&symbols={LocalCurrency}";
+                            tracingService.Trace("Base URL: " + baseURL);
+                            HttpClient client = new HttpClient();
+
+                            HttpResponseMessage res = client.GetAsync(baseURL).Result;
+
+                            Console.WriteLine("Status: " + res.StatusCode);
+
+                            if ((Convert.ToInt32(res.StatusCode)) == 200)
+                            {
+
+                                var data = res.Content.ReadAsStringAsync().Result;
+                                Console.WriteLine("Response JSON: " + data);
+
+                                JsonDocument doc = JsonDocument.Parse(data);
+                                var Rates = doc.RootElement.GetProperty("rates");
+
+                                ExchangeRate = doc.RootElement.GetProperty("rates").GetProperty(LocalCurrency).GetDecimal();
+                                tracingService.Trace("Exchange Rate: " + ExchangeRate);
+
+                                CTCInLocalCurrency = ExchangeRate * CTC;
+                                tracingService.Trace("CTC in india" + CTCInLocalCurrency);
+
+                                updateEntity["new_exchangerate"] = ExchangeRate;
+                                service.Update(updateEntity);
+
+                            }
+                            else
+                            {
+                                tracingService.Trace("Error fetching exchange rate: " + res.StatusCode);
+
+                                throw new InvalidPluginExecutionException("Error fetching exchange rate: " + res.StatusCode);
+
+                            }
                         }
                         else
                         {
-                            tracingService.Trace("Error fetching exchange rate: " + res.StatusCode);
+                            updateEntity["new_exchangerate"] = 1m;
 
-                            throw new InvalidPluginExecutionException("Error fetching exchange rate: " + res.StatusCode);
-
+                            service.Update(updateEntity);
                         }
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        updateEntity["new_exchangerate"] = 1m;
-
-                        service.Update(updateEntity);
+                        tracingService.Trace("FollowUpPlugin: {0}", ex.ToString());
                     }
-                }
-                catch (Exception ex)
-                {
-                    tracingService.Trace("FollowUpPlugin: {0}", ex.ToString());
                 }
             }
         }
